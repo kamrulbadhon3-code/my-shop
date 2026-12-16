@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    // Put your admin Gmail here (lowercase). Same as adminEmails in the app.
+    function isAdmin() {
+      return signedIn() && request.auth.token.email in ['admin@gmail.com'];
+    }
+
+    match /settings/{d} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /categories/{d} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /products/{d} {
+      allow read: if signedIn();
+      allow create, delete: if isAdmin();
+      // customers may only reduce stock when they order
+      allow update: if isAdmin() ||
+        (signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock']));
+    }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && (request.auth.uid == uid || isAdmin());
+    }
+
+    match /orders/{id} {
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isAdmin();
+    }
+  }
+}
