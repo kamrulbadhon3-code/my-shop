@@ -1,13 +1,10 @@
 import 'package:firebase_core/firebase_core.dart';
 
-// Paste these 4 values from your Firebase project (see README).
 const firebaseOptions = FirebaseOptions(
-  apiKey: 'PASTE_API_KEY',
-  appId: 'PASTE_APP_ID',
-  messagingSenderId: 'PASTE_SENDER_ID',
-  projectId: 'PASTE_PROJECT_ID',
+  apiKey: 'AIzaSyCSb-PiFPp0ydGMfPx6sBOYSiXgJw1vtak',
+  appId: '1:121734019171:android:922562fd3ff0e6bca66056',
+  messagingSenderId: '121734019171',
+  projectId: 'square-shop-b75c0',
 );
 
-// Gmail addresses that get the Admin panel (lowercase).
-// Use the SAME address in firestore.rules.
-const adminEmails = ['admin@gmail.com'];
+const adminEmails = ['kamrulbadhon3@gmail.com'];
