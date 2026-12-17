@@ -16,7 +16,11 @@ class _AuthScreenState extends State<AuthScreen> {
   final form = GlobalKey<FormState>();
   final name = TextEditingController();
   final email = TextEditingController();
+  final phone = TextEditingController();
   final emp = TextEditingController();
+  final section = TextEditingController();
+  final dept = TextEditingController();
+  final company = TextEditingController();
   final pass = TextEditingController();
   bool signup = false, busy = false, hide = true;
   String? error;
@@ -36,7 +40,7 @@ class _AuthScreenState extends State<AuthScreen> {
       case 'network-request-failed':
         return 'No internet connection.';
       default:
-       return 'Error: $code';
+        return 'Error: $code';
     }
   }
 
@@ -54,7 +58,11 @@ class _AuthScreenState extends State<AuthScreen> {
         await db.collection('users').doc(c.user!.uid).set({
           'name': name.text.trim(),
           'email': email.text.trim().toLowerCase(),
+          'phone': phone.text.trim(),
           'employeeId': emp.text.trim(),
+          'section': section.text.trim(),
+          'department': dept.text.trim(),
+          'company': company.text.trim(),
           'wishlist': [],
           'createdAt': Timestamp.now(),
         });
@@ -64,10 +72,23 @@ class _AuthScreenState extends State<AuthScreen> {
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) setState(() => error = _msg(e.code));
-     } catch (e) {
+    } catch (e) {
       if (mounted) setState(() => error = 'Error: $e');
     }
     if (mounted) setState(() => busy = false);
+  }
+
+  Widget _field(TextEditingController c, String label, IconData icon,
+      {TextInputType? type, String? Function(String?)? validator}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        controller: c,
+        keyboardType: type,
+        decoration: InputDecoration(labelText: label, prefixIcon: Icon(icon)),
+        validator: validator ?? req,
+      ),
+    );
   }
 
   @override
@@ -106,31 +127,22 @@ class _AuthScreenState extends State<AuthScreen> {
                     ),
                     const SizedBox(height: 24),
                     if (signup) ...[
-                      TextFormField(
-                        controller: name,
-                        decoration: const InputDecoration(
-                            labelText: 'Full name', prefixIcon: Icon(Icons.person_outline)),
-                        validator: req,
-                      ),
-                      const SizedBox(height: 12),
+                      _field(name, 'Employee name', Icons.person_outline),
                     ],
-                    TextFormField(
-                      controller: email,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                          labelText: 'Gmail', prefixIcon: Icon(Icons.mail_outline)),
-                      validator: (v) =>
-                          (v ?? '').contains('@') ? null : 'Enter a valid email',
-                    ),
-                    const SizedBox(height: 12),
+                    _field(email, 'Email', Icons.mail_outline,
+                        type: TextInputType.emailAddress,
+                        validator: (v) =>
+                            (v ?? '').contains('@') ? null : 'Enter a valid email'),
                     if (signup) ...[
-                      TextFormField(
-                        controller: emp,
-                        decoration: const InputDecoration(
-                            labelText: 'Employee ID', prefixIcon: Icon(Icons.badge_outlined)),
-                        validator: req,
-                      ),
-                      const SizedBox(height: 12),
+                      _field(phone, 'Mobile no', Icons.phone_outlined,
+                          type: TextInputType.phone,
+                          validator: (v) => (v ?? '').trim().length >= 11
+                              ? null
+                              : 'Enter a valid mobile number'),
+                      _field(emp, 'Employee ID', Icons.badge_outlined),
+                      _field(company, 'Company name', Icons.business_outlined),
+                      _field(dept, 'Department', Icons.account_tree_outlined),
+                      _field(section, 'Section', Icons.groups_outlined),
                     ],
                     TextFormField(
                       controller: pass,

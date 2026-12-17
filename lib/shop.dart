@@ -551,6 +551,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
   String method = 'Cash on delivery';
   bool busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    userRef.get().then((d) {
+      final p = '${d.data()?['phone'] ?? ''}';
+      if (mounted && phone.text.isEmpty) phone.text = p;
+    });
+  }
+
   Future<void> place() async {
     if (!form.currentState!.validate()) return;
     setState(() => busy = true);
@@ -572,6 +581,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
         'userName': '${u['name'] ?? ''}',
         'email': me!.email ?? '',
         'employeeId': '${u['employeeId'] ?? ''}',
+        'section': '${u['section'] ?? ''}',
+        'department': '${u['department'] ?? ''}',
+        'company': '${u['company'] ?? ''}',
         'phone': phone.text.trim(),
         'address': addr.text.trim(),
         'items': items
@@ -835,6 +847,14 @@ class BillPage extends StatelessWidget {
                 _kv('Order', '#$code'),
                 _kv('Date', date),
                 _kv('Name', '${o['userName'] ?? ''}'),
+                if ('${o['employeeId'] ?? ''}'.isNotEmpty)
+                  _kv('Employee ID', '${o['employeeId']}'),
+                if ('${o['company'] ?? ''}'.isNotEmpty)
+                  _kv('Company', '${o['company']}'),
+                if ('${o['department'] ?? ''}'.isNotEmpty)
+                  _kv('Department', '${o['department']}'),
+                if ('${o['section'] ?? ''}'.isNotEmpty)
+                  _kv('Section', '${o['section']}'),
                 _kv('Phone', '${o['phone'] ?? ''}'),
                 _kv('Address', '${o['address'] ?? ''}'),
                 _kv('Payment', '${o['payment'] ?? ''}'),
@@ -947,6 +967,21 @@ class ProfilePage extends StatelessWidget {
               leading: const Icon(Icons.badge_outlined),
               title: const Text('Employee ID'),
               subtitle: Text('${u['employeeId'] ?? ''}'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.phone_outlined),
+              title: const Text('Mobile'),
+              subtitle: Text('${u['phone'] ?? ''}'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.business_outlined),
+              title: const Text('Company'),
+              subtitle: Text('${u['company'] ?? ''}'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.account_tree_outlined),
+              title: const Text('Department / Section'),
+              subtitle: Text('${u['department'] ?? ''} / ${u['section'] ?? ''}'),
             ),
             if (isAdmin)
               ListTile(

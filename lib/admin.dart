@@ -21,7 +21,7 @@ class AdminHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Admin panel'),
@@ -30,10 +30,17 @@ class AdminHome extends StatelessWidget {
             Tab(text: 'Products'),
             Tab(text: 'Categories'),
             Tab(text: 'Branding'),
+            Tab(text: 'Employees'),
           ]),
         ),
         body: const TabBarView(
-            children: [AdminOrders(), AdminProducts(), AdminCategories(), AdminBranding()]),
+            children: [
+          AdminOrders(),
+          AdminProducts(),
+          AdminCategories(),
+          AdminBranding(),
+          AdminEmployees()
+        ]),
       ),
     );
   }
@@ -590,6 +597,72 @@ class _AdminBrandingState extends State<AdminBranding> {
               : const Text('Save branding'),
         ),
       ],
+    );
+  }
+}
+
+// ---------------- Employees ----------------
+
+class AdminEmployees extends StatefulWidget {
+  const AdminEmployees({super.key});
+
+  @override
+  State<AdminEmployees> createState() => _AdminEmployeesState();
+}
+
+class _AdminEmployeesState extends State<AdminEmployees> {
+  String q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return StreamBuilder<QuerySnapshot>(
+      stream: db.collection('users').snapshots(),
+      builder: (context, s) {
+        if (s.hasError) return const Center(child: Text('Could not load employees'));
+        if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        final docs = [...s.data!.docs]..sort((a, b) => ts(b).compareTo(ts(a)));
+        final list = docs.where((d) {
+          final u = d.data() as Map<String, dynamic>;
+          final text = [
+            u['name'], u['email'], u['phone'], u['employeeId'],
+            u['section'], u['department'], u['company']
+          ].join(' ').toLowerCase();
+          return text.contains(q);
+        }).toList();
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextField(
+              decoration: const InputDecoration(
+                  hintText: 'Search name, ID, company...', prefixIcon: Icon(Icons.search)),
+              onChanged: (v) => setState(() => q = v.toLowerCase().trim()),
+            ),
+            const SizedBox(height: 8),
+            Text('${list.length} of ${docs.length} employees',
+                style: TextStyle(color: cs.onSurfaceVariant)),
+            const SizedBox(height: 8),
+            ...list.map((d) {
+              final u = d.data() as Map<String, dynamic>;
+              return Card(
+                elevation: 0,
+                color: cs.surfaceContainerLow,
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: cs.primaryContainer,
+                    child: Text(('${u['name'] ?? ''}'.isEmpty ? '?' : '${u['name']}'.substring(0, 1))
+                        .toUpperCase()),
+                  ),
+                  title: Text('${u['name'] ?? ''}  ·  ID ${u['employeeId'] ?? ''}'),
+                  subtitle: Text(
+                      '${u['company'] ?? ''}\n${u['department'] ?? ''} / ${u['section'] ?? ''}\n${u['phone'] ?? ''}  ·  ${u['email'] ?? ''}'),
+                  isThreeLine: true,
+                ),
+              );
+            }),
+          ],
+        );
+      },
     );
   }
 }
