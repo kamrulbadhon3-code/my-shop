@@ -36,7 +36,7 @@ class _AuthScreenState extends State<AuthScreen> {
       case 'network-request-failed':
         return 'No internet connection.';
       default:
-        return 'Something went wrong. Try again.';
+       return 'Error: $code';
     }
   }
 
@@ -64,8 +64,8 @@ class _AuthScreenState extends State<AuthScreen> {
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) setState(() => error = _msg(e.code));
-    } catch (_) {
-      if (mounted) setState(() => error = 'Something went wrong. Try again.');
+     } catch (e) {
+      if (mounted) setState(() => error = 'Error: $e');
     }
     if (mounted) setState(() => busy = false);
   }
