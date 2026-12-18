@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_NAME: Shop
+  APP_NAME: Square E Shop
 
 jobs:
   build:
@@ -35,12 +35,16 @@ jobs:
           sed -i "s|android:label=\"[^\"]*\"|android:label=\"$APP_NAME\"|" android/app/src/main/AndroidManifest.xml
           sed -i 's|minSdk = flutter.minSdkVersion|minSdk = 23|' android/app/build.gradle.kts || true
           sed -i 's|minSdkVersion flutter.minSdkVersion|minSdkVersion 23|' android/app/build.gradle || true
-          sed -i '0,/^android {/s//android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }/' android/app/build.gradle.kts || true
 
       - run: flutter pub get
+
+      - name: Set app icon
+        continue-on-error: true
+        run: dart run flutter_launcher_icons
+
       - run: flutter build apk --release
 
-      - name: Publish APK as a release
+      - name: Publish APK as a release (download link)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
