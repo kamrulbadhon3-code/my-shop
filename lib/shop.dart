@@ -15,12 +15,17 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int tab = 0;
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _me = userRef.snapshots();
 
   @override
   Widget build(BuildContext context) {
     final n = context.watch<Cart>().count;
     const pages = [HomePage(), WishlistPage(), CartPage(), OrdersPage(), ProfilePage()];
-    return Scaffold(
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _me,
+      builder: (context, snap) {
+        if (snap.data?.data()?['disabled'] == true) return const BlockedScreen();
+        return Scaffold(
       body: SafeArea(child: pages[tab]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
@@ -49,6 +54,8 @@ class _ShellState extends State<Shell> {
               label: 'Profile'),
         ],
       ),
+    );
+      },
     );
   }
 }
@@ -1028,16 +1035,8 @@ class ProfilePage extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             Center(
-              child: CircleAvatar(
-                radius: 36,
-                backgroundColor: cs.primaryContainer,
-                child: Text(
-                  ('${u['name'] ?? ''}'.isEmpty ? '?' : '${u['name']}'.substring(0, 1))
-                      .toUpperCase(),
-                  style: TextStyle(fontSize: 28, color: cs.onPrimaryContainer),
-                ),
-              ),
-            ),
+                child: UserAvatar(
+                    photo: '${u['photo'] ?? ''}', name: '${u['name'] ?? ''}', radius: 44)),
             const SizedBox(height: 12),
             Center(
                 child: Text('${u['name'] ?? ''}',
@@ -1046,7 +1045,16 @@ class ProfilePage extends StatelessWidget {
                         .titleLarge
                         ?.copyWith(fontWeight: FontWeight.w700))),
             Center(child: Text(me?.email ?? '', style: TextStyle(color: cs.onSurfaceVariant))),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
+            Center(
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                    context, MaterialPageRoute(builder: (_) => EditProfilePage(u: u))),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Edit profile'),
+              ),
+            ),
+            const SizedBox(height: 12),
             ListTile(
               leading: const Icon(Icons.badge_outlined),
               title: const Text('Employee ID'),
@@ -1087,6 +1095,182 @@ class ProfilePage extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class BlockedScreen extends StatelessWidget {
+  const BlockedScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.block, size: 56),
+              const SizedBox(height: 12),
+              const Text('Your account is blocked',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              const Text('Please contact the admin.'),
+              const SizedBox(height: 20),
+              FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size(180, 48)),
+                onPressed: () {
+                  context.read<Cart>().clear();
+                  FirebaseAuth.instance.signOut();
+                },
+                child: const Text('Log out'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class EditProfilePage extends StatefulWidget {
+  final Map<String, dynamic> u;
+  const EditProfilePage({super.key, required this.u});
+
+  @override
+  State<EditProfilePage> createState() => _EditProfilePageState();
+}
+
+class _EditProfilePageState extends State<EditProfilePage> {
+  final form = GlobalKey<FormState>();
+  late final name = TextEditingController(text: '${widget.u['name'] ?? ''}');
+  late final phone = TextEditingController(text: '${widget.u['phone'] ?? ''}');
+  late final company = TextEditingController(text: '${widget.u['company'] ?? ''}');
+  late final dept = TextEditingController(text: '${widget.u['department'] ?? ''}');
+  late final section = TextEditingController(text: '${widget.u['section'] ?? ''}');
+  late String photo = '${widget.u['photo'] ?? ''}';
+  bool busy = false;
+
+  Future<void> save() async {
+    if (!form.currentState!.validate()) return;
+    setState(() => busy = true);
+    try {
+      final np = normPhone(phone.text);
+      final err = await changePhone(
+          uid: me!.uid,
+          email: me!.email ?? '',
+          oldP: '${widget.u['phone'] ?? ''}',
+          newP: np);
+      if (err != null) {
+        if (mounted) {
+          setState(() => busy = false);
+          snack(context, err);
+        }
+        return;
+      }
+      await userRef.update({
+        'name': name.text.trim(),
+        'phone': np,
+        'company': company.text.trim(),
+        'department': dept.text.trim(),
+        'section': section.text.trim(),
+        'photo': photo,
+      });
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) {
+        setState(() => busy = false);
+        snack(context, 'Could not save. Check your internet and try again.');
+      }
+    }
+  }
+
+  Widget _f(TextEditingController c, String label, IconData icon,
+      {TextInputType? type, String? Function(String?)? validator}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        controller: c,
+        keyboardType: type,
+        decoration: InputDecoration(labelText: label, prefixIcon: Icon(icon)),
+        validator: validator ?? req,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Edit profile')),
+      body: Form(
+        key: form,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Center(
+              child: GestureDetector(
+                onTap: () async {
+                  final b = await pickImage(300);
+                  if (b != null) setState(() => photo = b);
+                },
+                child: Stack(
+                  children: [
+                    UserAvatar(photo: photo, name: name.text, radius: 52),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: cs.primary,
+                        child: Icon(Icons.camera_alt, size: 16, color: cs.onPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (photo.isNotEmpty)
+              Center(
+                child: TextButton(
+                    onPressed: () => setState(() => photo = ''),
+                    child: const Text('Remove photo')),
+              ),
+            const SizedBox(height: 12),
+            _f(name, 'Employee name', Icons.person_outline),
+            _f(phone, 'Mobile no', Icons.phone_outlined,
+                type: TextInputType.phone,
+                validator: (v) =>
+                    normPhone(v ?? '').length == 11 ? null : 'Enter an 11 digit mobile number'),
+            _f(company, 'Company name', Icons.business_outlined),
+            _f(dept, 'Department', Icons.account_tree_outlined),
+            _f(section, 'Section', Icons.groups_outlined),
+            TextFormField(
+              enabled: false,
+              initialValue: '${widget.u['employeeId'] ?? ''}',
+              decoration: const InputDecoration(
+                  labelText: 'Employee ID (only admin can change)',
+                  prefixIcon: Icon(Icons.badge_outlined)),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              enabled: false,
+              initialValue: me?.email ?? '',
+              decoration: const InputDecoration(
+                  labelText: 'Email (login)', prefixIcon: Icon(Icons.mail_outline)),
+            ),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: busy ? null : save,
+              child: busy
+                  ? const SizedBox(
+                      height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Save profile'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

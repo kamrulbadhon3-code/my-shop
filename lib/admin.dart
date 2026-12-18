@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart' hide Thumb;
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -205,11 +206,19 @@ class _Stat extends StatelessWidget {
 
 // ---------------- Products ----------------
 
-class AdminProducts extends StatelessWidget {
+class AdminProducts extends StatefulWidget {
   const AdminProducts({super.key});
 
   @override
+  State<AdminProducts> createState() => _AdminProductsState();
+}
+
+class _AdminProductsState extends State<AdminProducts> {
+  String q = '';
+
+  @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => Navigator.push(
@@ -221,44 +230,76 @@ class AdminProducts extends StatelessWidget {
         stream: db.collection('products').snapshots(),
         builder: (context, s) {
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          final items = s.data!.docs.map(Product.fromDoc).toList()
+          final all = s.data!.docs.map(Product.fromDoc).toList()
             ..sort((a, b) => a.name.compareTo(b.name));
-          if (items.isEmpty) return const Center(child: Text('No products yet'));
-          return ListView.builder(
-            padding: const EdgeInsets.only(bottom: 88),
-            itemCount: items.length,
-            itemBuilder: (context, i) {
-              final p = items[i];
-              return ListTile(
-                leading: Thumb(p: p, size: 48),
-                title: Text(p.name),
-                subtitle: Text(
-                    '${p.category.isEmpty ? 'No category' : p.category} · ${p.multi ? 'from ' : ''}${tk(p.finalPrice)} · stock ${p.stock}'),
-                onTap: () => Navigator.push(
-                    context, MaterialPageRoute(builder: (_) => ProductForm(p: p))),
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (c) => AlertDialog(
-                        title: const Text('Delete product?'),
-                        content: Text('"${p.name}" will be removed.'),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(c, false),
-                              child: const Text('Cancel')),
-                          TextButton(
-                              onPressed: () => Navigator.pop(c, true),
-                              child: const Text('Delete')),
-                        ],
-                      ),
-                    );
-                    if (ok == true) await db.collection('products').doc(p.id).delete();
-                  },
+          final items = all.where((p) {
+            final text = '${p.name} ${p.category} ${p.sizes.map((e) => e.label).join(' ')}'
+                .toLowerCase();
+            return text.contains(q);
+          }).toList();
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: TextField(
+                  decoration: const InputDecoration(
+                      hintText: 'Search product, category or size',
+                      prefixIcon: Icon(Icons.search)),
+                  onChanged: (v) => setState(() => q = v.toLowerCase().trim()),
                 ),
-              );
-            },
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('${items.length} of ${all.length} products',
+                      style: TextStyle(color: cs.onSurfaceVariant)),
+                ),
+              ),
+              Expanded(
+                child: items.isEmpty
+                    ? const Center(child: Text('No products found'))
+                    : ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 88),
+                        itemCount: items.length,
+                        itemBuilder: (context, i) {
+                          final p = items[i];
+                          return ListTile(
+                            leading: Thumb(p: p, size: 48),
+                            title: Text(p.name),
+                            subtitle: Text(
+                                '${p.category.isEmpty ? 'No category' : p.category} · ${p.multi ? 'from ' : ''}${tk(p.finalPrice)} · stock ${p.stock}'),
+                            onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => ProductForm(p: p))),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () async {
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (c) => AlertDialog(
+                                    title: const Text('Delete product?'),
+                                    content: Text('"${p.name}" will be removed.'),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () => Navigator.pop(c, false),
+                                          child: const Text('Cancel')),
+                                      TextButton(
+                                          onPressed: () => Navigator.pop(c, true),
+                                          child: const Text('Delete')),
+                                    ],
+                                  ),
+                                );
+                                if (ok == true) {
+                                  await db.collection('products').doc(p.id).delete();
+                                }
+                              },
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
           );
         },
       ),
@@ -735,25 +776,194 @@ class _AdminEmployeesState extends State<AdminEmployees> {
             const SizedBox(height: 8),
             ...list.map((d) {
               final u = d.data() as Map<String, dynamic>;
+              final blocked = u['disabled'] == true;
               return Card(
                 elevation: 0,
                 color: cs.surfaceContainerLow,
                 child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: cs.primaryContainer,
-                    child: Text(('${u['name'] ?? ''}'.isEmpty ? '?' : '${u['name']}'.substring(0, 1))
-                        .toUpperCase()),
-                  ),
-                  title: Text('${u['name'] ?? ''}  ·  ID ${u['employeeId'] ?? ''}'),
+                  leading: UserAvatar(
+                      photo: '${u['photo'] ?? ''}', name: '${u['name'] ?? ''}'),
+                  title: Text(
+                      '${u['name'] ?? ''}  ·  ID ${u['employeeId'] ?? ''}${blocked ? '  (blocked)' : ''}'),
                   subtitle: Text(
                       '${u['company'] ?? ''}\n${u['department'] ?? ''} / ${u['section'] ?? ''}\n${u['phone'] ?? ''}  ·  ${u['email'] ?? ''}'),
                   isThreeLine: true,
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => EmployeeEdit(uid: d.id, u: u))),
                 ),
               );
             }),
           ],
         );
       },
+    );
+  }
+}
+
+class EmployeeEdit extends StatefulWidget {
+  final String uid;
+  final Map<String, dynamic> u;
+  const EmployeeEdit({super.key, required this.uid, required this.u});
+
+  @override
+  State<EmployeeEdit> createState() => _EmployeeEditState();
+}
+
+class _EmployeeEditState extends State<EmployeeEdit> {
+  final form = GlobalKey<FormState>();
+  late final name = TextEditingController(text: '${widget.u['name'] ?? ''}');
+  late final phone = TextEditingController(text: '${widget.u['phone'] ?? ''}');
+  late final emp = TextEditingController(text: '${widget.u['employeeId'] ?? ''}');
+  late final company = TextEditingController(text: '${widget.u['company'] ?? ''}');
+  late final dept = TextEditingController(text: '${widget.u['department'] ?? ''}');
+  late final section = TextEditingController(text: '${widget.u['section'] ?? ''}');
+  late bool blocked = widget.u['disabled'] == true;
+  bool busy = false;
+
+  String get email => '${widget.u['email'] ?? ''}';
+
+  Future<void> save() async {
+    if (!form.currentState!.validate()) return;
+    setState(() => busy = true);
+    try {
+      final np = normPhone(phone.text);
+      final err = await changePhone(
+          uid: widget.uid, email: email, oldP: '${widget.u['phone'] ?? ''}', newP: np);
+      if (err != null) {
+        if (mounted) {
+          setState(() => busy = false);
+          snack(context, err);
+        }
+        return;
+      }
+      await db.collection('users').doc(widget.uid).update({
+        'name': name.text.trim(),
+        'phone': np,
+        'employeeId': emp.text.trim(),
+        'company': company.text.trim(),
+        'department': dept.text.trim(),
+        'section': section.text.trim(),
+      });
+      if (mounted) {
+        snack(context, 'Saved');
+        Navigator.pop(context);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => busy = false);
+        snack(context, 'Could not save. Try again.');
+      }
+    }
+  }
+
+  Future<void> resetPassword() async {
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (mounted) snack(context, 'Password reset email sent to $email');
+    } catch (_) {
+      if (mounted) snack(context, 'Could not send the email.');
+    }
+  }
+
+  Future<void> toggleBlock() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(blocked ? 'Unblock this employee?' : 'Block this employee?'),
+        content: Text(blocked
+            ? 'They will be able to use the app again.'
+            : 'They will not be able to use the app until you unblock them.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(blocked ? 'Unblock' : 'Block')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await db.collection('users').doc(widget.uid).update({'disabled': !blocked});
+    if (mounted) setState(() => blocked = !blocked);
+  }
+
+  Widget _f(TextEditingController c, String label, IconData icon,
+      {TextInputType? type, String? Function(String?)? validator}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        controller: c,
+        keyboardType: type,
+        decoration: InputDecoration(labelText: label, prefixIcon: Icon(icon)),
+        validator: validator ?? req,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Edit employee')),
+      body: Form(
+        key: form,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Center(
+                child: UserAvatar(
+                    photo: '${widget.u['photo'] ?? ''}',
+                    name: '${widget.u['name'] ?? ''}',
+                    radius: 40)),
+            const SizedBox(height: 8),
+            Center(child: Text(email, style: TextStyle(color: cs.onSurfaceVariant))),
+            if (blocked)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Center(
+                    child: Chip(
+                        avatar: Icon(Icons.block, color: cs.error),
+                        label: const Text('Blocked'))),
+              ),
+            const SizedBox(height: 16),
+            _f(name, 'Employee name', Icons.person_outline),
+            _f(emp, 'Employee ID', Icons.badge_outlined),
+            _f(phone, 'Mobile no', Icons.phone_outlined,
+                type: TextInputType.phone,
+                validator: (v) =>
+                    normPhone(v ?? '').length == 11 ? null : 'Enter an 11 digit mobile number'),
+            _f(company, 'Company name', Icons.business_outlined),
+            _f(dept, 'Department', Icons.account_tree_outlined),
+            _f(section, 'Section', Icons.groups_outlined),
+            FilledButton(
+              onPressed: busy ? null : save,
+              child: busy
+                  ? const SizedBox(
+                      height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Save changes'),
+            ),
+            const SizedBox(height: 20),
+            const Divider(),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.lock_reset),
+              title: const Text('Send password reset email'),
+              subtitle: Text('The employee gets a link at $email to set a new password.'),
+              onTap: resetPassword,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(blocked ? Icons.lock_open : Icons.block, color: cs.error),
+              title: Text(blocked ? 'Unblock employee' : 'Block employee',
+                  style: TextStyle(color: cs.error)),
+              subtitle: const Text('A blocked employee cannot use the app.'),
+              onTap: toggleBlock,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

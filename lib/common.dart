@@ -221,3 +221,52 @@ class Thumb extends StatelessWidget {
     );
   }
 }
+
+Future<String?> changePhone({
+  required String uid,
+  required String email,
+  required String oldP,
+  required String newP,
+}) async {
+  final np = normPhone(newP);
+  final op = normPhone(oldP);
+  if (np.length != 11) return 'Enter an 11 digit mobile number.';
+  if (np == op) return null;
+  final taken = await db.collection('phoneIndex').doc(np).get();
+  if (taken.exists && '${taken.data()?['uid']}' != uid) {
+    return 'This mobile number is already used by another account.';
+  }
+  await db.collection('phoneIndex').doc(np).set({'email': email.toLowerCase(), 'uid': uid});
+  if (op.isNotEmpty) {
+    try {
+      final old = await db.collection('phoneIndex').doc(op).get();
+      if (old.exists && '${old.data()?['uid']}' == uid) {
+        await db.collection('phoneIndex').doc(op).delete();
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+class UserAvatar extends StatelessWidget {
+  final String photo, name;
+  final double radius;
+  const UserAvatar({super.key, required this.photo, required this.name, this.radius = 24});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bytes = decodeImg(photo);
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: cs.primaryContainer,
+      backgroundImage: bytes != null ? MemoryImage(bytes) : null,
+      child: bytes != null
+          ? null
+          : Text(
+              name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(),
+              style: TextStyle(fontSize: radius * 0.8, color: cs.onPrimaryContainer),
+            ),
+    );
+  }
+}
