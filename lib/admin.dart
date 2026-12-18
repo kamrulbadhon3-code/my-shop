@@ -293,6 +293,7 @@ class _ProductFormState extends State<ProductForm> {
   late final bg = TextEditingController(text: widget.p?.bg ?? 'E1F5EE');
   late String cat = widget.p?.category ?? '';
   late String img = widget.p?.img ?? '';
+  late String img2 = widget.p?.img2 ?? '';
   final List<_SizeRow> rows = [];
   bool busy = false;
 
@@ -336,6 +337,7 @@ class _ProductFormState extends State<ProductForm> {
       'category': cat,
       'bg': bg.text.replaceAll('#', '').trim(),
       'img': img,
+      'img2': img2,
     };
     try {
       if (widget.p == null) {
@@ -351,10 +353,48 @@ class _ProductFormState extends State<ProductForm> {
     }
   }
 
+  Widget _slot(String label, String data, void Function(String) set) {
+    final cs = Theme.of(context).colorScheme;
+    final bytes = decodeImg(data);
+    return Expanded(
+      child: Column(
+        children: [
+          GestureDetector(
+            onTap: () async {
+              final b = await pickImage(600);
+              if (b != null) setState(() => set(b));
+            },
+            child: Container(
+              height: 140,
+              width: double.infinity,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: hexColor(bg.text, cs.primaryContainer),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: bytes != null
+                  ? Image.memory(bytes, fit: BoxFit.cover)
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.add_photo_alternate_outlined, size: 32, color: cs.primary),
+                        const SizedBox(height: 4),
+                        Text(label),
+                      ],
+                    ),
+            ),
+          ),
+          if (bytes != null)
+            TextButton(
+                onPressed: () => setState(() => set('')), child: const Text('Remove')),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final bytes = decodeImg(img);
     return Scaffold(
       appBar: AppBar(title: Text(widget.p == null ? 'Add product' : 'Edit product')),
       body: Form(
@@ -362,35 +402,14 @@ class _ProductFormState extends State<ProductForm> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            GestureDetector(
-              onTap: () async {
-                final b = await pickImage(600);
-                if (b != null) setState(() => img = b);
-              },
-              child: Container(
-                height: 180,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: hexColor(bg.text, cs.primaryContainer),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: bytes != null
-                    ? Image.memory(bytes, fit: BoxFit.cover)
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.add_photo_alternate_outlined, size: 40, color: cs.primary),
-                          const Text('Tap to add photo'),
-                        ],
-                      ),
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _slot('Photo 1', img, (v) => img = v),
+                const SizedBox(width: 12),
+                _slot('Photo 2', img2, (v) => img2 = v),
+              ],
             ),
-            if (bytes != null)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                    onPressed: () => setState(() => img = ''), child: const Text('Remove photo')),
-              ),
             const SizedBox(height: 12),
             TextFormField(
                 controller: name,

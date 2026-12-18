@@ -299,6 +299,7 @@ class ProductPage extends StatefulWidget {
 
 class _ProductPageState extends State<ProductPage> {
   int qty = 1;
+  int page = 0;
   late int sel = _firstAvailable();
 
   int _firstAvailable() {
@@ -310,7 +311,7 @@ class _ProductPageState extends State<ProductPage> {
   Widget build(BuildContext context) {
     final p = widget.p;
     final cs = Theme.of(context).colorScheme;
-    final img = decodeImg(p.img);
+    final pics = [decodeImg(p.img), decodeImg(p.img2)].where((b) => b != null).toList();
     final size = p.sizes[sel];
     final stock = size.stock;
     return Scaffold(
@@ -325,9 +326,39 @@ class _ProductPageState extends State<ProductPage> {
               color: hexColor(p.bg, cs.primaryContainer),
               borderRadius: BorderRadius.circular(22),
             ),
-            child: img != null
-                ? Image.memory(img, fit: BoxFit.cover)
-                : Center(child: Icon(Icons.shopping_basket, size: 80, color: cs.primary)),
+            child: pics.isEmpty
+                ? Center(child: Icon(Icons.shopping_basket, size: 80, color: cs.primary))
+                : Stack(
+                    children: [
+                      PageView(
+                        onPageChanged: (i) => setState(() => page = i),
+                        children: [
+                          for (final b in pics) Image.memory(b!, fit: BoxFit.cover),
+                        ],
+                      ),
+                      if (pics.length > 1)
+                        Positioned(
+                          bottom: 10,
+                          left: 0,
+                          right: 0,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              for (var i = 0; i < pics.length; i++)
+                                Container(
+                                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: i == page ? cs.primary : cs.surface,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
           ),
           const SizedBox(height: 16),
           Row(

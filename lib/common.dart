@@ -71,7 +71,7 @@ class SizeOpt {
 }
 
 class Product {
-  final String id, name, desc, category, bg, img;
+  final String id, name, desc, category, bg, img, img2;
   final double price, discount;
   final int stock;
   final List<SizeOpt> sizes;
@@ -83,6 +83,7 @@ class Product {
     required this.category,
     required this.bg,
     required this.img,
+    required this.img2,
     required this.price,
     required this.discount,
     required this.stock,
@@ -113,6 +114,7 @@ class Product {
       category: '${m['category'] ?? ''}',
       bg: '${m['bg'] ?? ''}',
       img: '${m['img'] ?? ''}',
+      img2: '${m['img2'] ?? ''}',
       price: price,
       discount: ((m['discount'] ?? 0) as num).toDouble(),
       stock: stock,
