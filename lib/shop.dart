@@ -159,9 +159,9 @@ class ProductCard extends StatelessWidget {
                 Expanded(
                   child: Row(
                     children: [
-                      Text(tk(p.finalPrice),
+                      Text(p.multi ? 'from ${tk(p.finalPrice)}' : tk(p.finalPrice),
                           style: TextStyle(color: cs.primary, fontWeight: FontWeight.w700)),
-                      if (p.discount > 0) ...[
+                      if (p.discount > 0 && !p.multi) ...[
                         const SizedBox(width: 6),
                         Text(tk(p.price),
                             style: TextStyle(
@@ -176,8 +176,13 @@ class ProductCard extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   onPressed: p.stock > 0
                       ? () {
-                          context.read<Cart>().add(p);
-                          snack(context, 'Added to cart');
+                          if (p.multi) {
+                            Navigator.push(context,
+                                MaterialPageRoute(builder: (_) => ProductPage(p)));
+                          } else {
+                            context.read<Cart>().add(p, 0);
+                            snack(context, 'Added to cart');
+                          }
                         }
                       : null,
                   icon: const Icon(Icons.add),
@@ -294,12 +299,20 @@ class ProductPage extends StatefulWidget {
 
 class _ProductPageState extends State<ProductPage> {
   int qty = 1;
+  late int sel = _firstAvailable();
+
+  int _firstAvailable() {
+    final i = widget.p.sizes.indexWhere((s) => s.stock > 0);
+    return i < 0 ? 0 : i;
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = widget.p;
     final cs = Theme.of(context).colorScheme;
     final img = decodeImg(p.img);
+    final size = p.sizes[sel];
+    final stock = size.stock;
     return Scaffold(
       appBar: AppBar(actions: [HeartButton(p.id)]),
       body: ListView(
@@ -330,11 +343,11 @@ class _ProductPageState extends State<ProductPage> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(tk(p.finalPrice),
+                  Text(tk(p.sizePrice(sel)),
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                           color: cs.primary, fontWeight: FontWeight.w700)),
                   if (p.discount > 0)
-                    Text(tk(p.price),
+                    Text(tk(size.price),
                         style: TextStyle(
                             color: cs.onSurfaceVariant,
                             decoration: TextDecoration.lineThrough)),
@@ -347,10 +360,32 @@ class _ProductPageState extends State<ProductPage> {
             spacing: 8,
             children: [
               if (p.category.isNotEmpty) Chip(label: Text(p.category)),
-              Chip(label: Text(p.stock > 0 ? 'In stock: ${p.stock}' : 'Out of stock')),
+              Chip(label: Text(stock > 0 ? 'In stock: $stock' : 'Out of stock')),
             ],
           ),
-          const SizedBox(height: 8),
+          if (p.multi) ...[
+            const SizedBox(height: 12),
+            const Text('Size', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var i = 0; i < p.sizes.length; i++)
+                  ChoiceChip(
+                    label: Text('${p.sizes[i].label} · ${tk(p.sizePrice(i))}'),
+                    selected: sel == i,
+                    onSelected: p.sizes[i].stock > 0
+                        ? (_) => setState(() {
+                              sel = i;
+                              qty = 1;
+                            })
+                        : null,
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
           Text(p.desc.isEmpty ? 'No description.' : p.desc),
         ],
       ),
@@ -371,7 +406,7 @@ class _ProductPageState extends State<ProductPage> {
                         icon: const Icon(Icons.remove)),
                     Text('$qty', style: const TextStyle(fontWeight: FontWeight.w600)),
                     IconButton(
-                        onPressed: qty < p.stock ? () => setState(() => qty++) : null,
+                        onPressed: qty < stock ? () => setState(() => qty++) : null,
                         icon: const Icon(Icons.add)),
                   ],
                 ),
@@ -379,14 +414,14 @@ class _ProductPageState extends State<ProductPage> {
               const SizedBox(width: 12),
               Expanded(
                 child: FilledButton(
-                  onPressed: p.stock > 0
+                  onPressed: stock > 0
                       ? () {
-                          context.read<Cart>().add(p, qty);
+                          context.read<Cart>().add(p, sel, qty);
                           snack(context, 'Added to cart');
                           Navigator.pop(context);
                         }
                       : null,
-                  child: Text('Add to cart · ${tk(p.finalPrice * qty)}'),
+                  child: Text('Add to cart · ${tk(p.sizePrice(sel) * qty)}'),
                 ),
               ),
             ],
@@ -478,17 +513,17 @@ class CartPage extends StatelessWidget {
               return ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Thumb(p: i.p, size: 52),
-                title: Text(i.p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text(tk(i.p.finalPrice)),
+                title: Text(i.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(tk(i.price)),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                        onPressed: () => cart.change(i.p, -1),
+                        onPressed: () => cart.change(i, -1),
                         icon: const Icon(Icons.remove_circle_outline)),
                     Text('${i.qty}', style: const TextStyle(fontWeight: FontWeight.w600)),
                     IconButton(
-                        onPressed: () => cart.change(i.p, 1),
+                        onPressed: () => cart.change(i, 1),
                         icon: const Icon(Icons.add_circle_outline)),
                   ],
                 ),
@@ -587,7 +622,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
         'phone': phone.text.trim(),
         'address': addr.text.trim(),
         'items': items
-            .map((i) => {'id': i.p.id, 'name': i.p.name, 'price': i.p.finalPrice, 'qty': i.qty})
+            .map((i) => {
+                  'id': i.p.id,
+                  'name': i.title,
+                  'size': i.p.sizes[i.idx].label,
+                  'price': i.price,
+                  'qty': i.qty
+                })
             .toList(),
         'subtotal': cart.subtotal,
         'delivery': deliveryFee,
@@ -598,9 +639,21 @@ class _CheckoutPageState extends State<CheckoutPage> {
       };
       final batch = db.batch();
       batch.set(ref, data);
+      final totals = <String, int>{};
+      final sizeQ = <String, Map<String, int>>{};
+      final legacy = <String, bool>{};
       for (final i in items) {
-        batch.update(db.collection('products').doc(i.p.id),
-            {'stock': FieldValue.increment(-i.qty)});
+        totals[i.p.id] = (totals[i.p.id] ?? 0) + i.qty;
+        legacy[i.p.id] = i.p.legacy;
+        final m = sizeQ.putIfAbsent(i.p.id, () => <String, int>{});
+        m['s${i.idx}'] = (m['s${i.idx}'] ?? 0) + i.qty;
+      }
+      for (final id in totals.keys) {
+        final u = <String, dynamic>{'stock': FieldValue.increment(-totals[id]!)};
+        if (legacy[id] != true) {
+          sizeQ[id]!.forEach((k, v) => u['stocks.$k'] = FieldValue.increment(-v));
+        }
+        batch.update(db.collection('products').doc(id), u);
       }
       await batch.commit();
       cart.clear();

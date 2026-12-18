@@ -53,12 +53,25 @@ class _AuthScreenState extends State<AuthScreen> {
     try {
       final auth = FirebaseAuth.instance;
       if (signup) {
+        final np = normPhone(phone.text);
+        final taken = await db.collection('phoneIndex').doc(np).get();
+        if (taken.exists) {
+          if (mounted) {
+            setState(() {
+              error = 'This mobile number is already registered.';
+              busy = false;
+            });
+          }
+          return;
+        }
         final c = await auth.createUserWithEmailAndPassword(
             email: email.text.trim(), password: pass.text);
+        await db.collection('phoneIndex').doc(np).set(
+            {'email': email.text.trim().toLowerCase(), 'uid': c.user!.uid});
         await db.collection('users').doc(c.user!.uid).set({
           'name': name.text.trim(),
           'email': email.text.trim().toLowerCase(),
-          'phone': phone.text.trim(),
+          'phone': np,
           'employeeId': emp.text.trim(),
           'section': section.text.trim(),
           'department': dept.text.trim(),
@@ -67,8 +80,30 @@ class _AuthScreenState extends State<AuthScreen> {
           'createdAt': Timestamp.now(),
         });
       } else {
-        await auth.signInWithEmailAndPassword(
-            email: email.text.trim(), password: pass.text);
+        var id = email.text.trim();
+        if (!id.contains('@')) {
+          final d = await db.collection('phoneIndex').doc(normPhone(id)).get();
+          if (!d.exists) {
+            if (mounted) {
+              setState(() {
+                error = 'No account found with this mobile number.';
+                busy = false;
+              });
+            }
+            return;
+          }
+          id = '${d.data()?['email']}';
+        }
+        await auth.signInWithEmailAndPassword(email: id, password: pass.text);
+        // make sure this account can also sign in with its mobile number
+        try {
+          final u = (await userRef.get()).data() ?? {};
+          final np = normPhone('${u['phone'] ?? ''}');
+          if (np.length == 11) {
+            await db.collection('phoneIndex').doc(np).set(
+                {'email': (me!.email ?? '').toLowerCase(), 'uid': me!.uid});
+          }
+        } catch (_) {}
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) setState(() => error = _msg(e.code));
@@ -129,16 +164,26 @@ class _AuthScreenState extends State<AuthScreen> {
                     if (signup) ...[
                       _field(name, 'Employee name', Icons.person_outline),
                     ],
-                    _field(email, 'Email', Icons.mail_outline,
-                        type: TextInputType.emailAddress,
-                        validator: (v) =>
-                            (v ?? '').contains('@') ? null : 'Enter a valid email'),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: TextFormField(
+                        controller: email,
+                        keyboardType:
+                            signup ? TextInputType.emailAddress : TextInputType.text,
+                        decoration: InputDecoration(
+                            labelText: signup ? 'Email' : 'Email or mobile no',
+                            prefixIcon: const Icon(Icons.mail_outline)),
+                        validator: signup
+                            ? (v) => (v ?? '').contains('@') ? null : 'Enter a valid email'
+                            : req,
+                      ),
+                    ),
                     if (signup) ...[
                       _field(phone, 'Mobile no', Icons.phone_outlined,
                           type: TextInputType.phone,
-                          validator: (v) => (v ?? '').trim().length >= 11
+                          validator: (v) => normPhone(v ?? '').length == 11
                               ? null
-                              : 'Enter a valid mobile number'),
+                              : 'Enter an 11 digit mobile number'),
                       _field(emp, 'Employee ID', Icons.badge_outlined),
                       _field(company, 'Company name', Icons.business_outlined),
                       _field(dept, 'Department', Icons.account_tree_outlined),

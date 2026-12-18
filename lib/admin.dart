@@ -233,7 +233,7 @@ class AdminProducts extends StatelessWidget {
                 leading: Thumb(p: p, size: 48),
                 title: Text(p.name),
                 subtitle: Text(
-                    '${p.category.isEmpty ? 'No category' : p.category} · ${tk(p.finalPrice)} · stock ${p.stock}'),
+                    '${p.category.isEmpty ? 'No category' : p.category} · ${p.multi ? 'from ' : ''}${tk(p.finalPrice)} · stock ${p.stock}'),
                 onTap: () => Navigator.push(
                     context, MaterialPageRoute(builder: (_) => ProductForm(p: p))),
                 trailing: IconButton(
@@ -274,28 +274,64 @@ class ProductForm extends StatefulWidget {
   State<ProductForm> createState() => _ProductFormState();
 }
 
+class _SizeRow {
+  final TextEditingController label, price, stock;
+  _SizeRow(String l, String p, String s)
+      : label = TextEditingController(text: l),
+        price = TextEditingController(text: p),
+        stock = TextEditingController(text: s);
+}
+
+String _num(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
+
 class _ProductFormState extends State<ProductForm> {
   final form = GlobalKey<FormState>();
   late final name = TextEditingController(text: widget.p?.name ?? '');
-  late final price = TextEditingController(
-      text: widget.p == null ? '' : widget.p!.price.toStringAsFixed(0));
   late final disc = TextEditingController(
       text: widget.p == null ? '0' : widget.p!.discount.toStringAsFixed(0));
-  late final stock = TextEditingController(text: '${widget.p?.stock ?? 0}');
   late final desc = TextEditingController(text: widget.p?.desc ?? '');
   late final bg = TextEditingController(text: widget.p?.bg ?? 'E1F5EE');
   late String cat = widget.p?.category ?? '';
   late String img = widget.p?.img ?? '';
+  final List<_SizeRow> rows = [];
   bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.p;
+    if (p == null) {
+      rows.add(_SizeRow('', '', '0'));
+    } else {
+      for (final s in p.sizes) {
+        rows.add(_SizeRow(s.label, _num(s.price), '${s.stock}'));
+      }
+    }
+  }
 
   Future<void> save() async {
     if (!form.currentState!.validate()) return;
     setState(() => busy = true);
+    final sizes = <Map<String, dynamic>>[];
+    final stocks = <String, dynamic>{};
+    var total = 0;
+    var low = double.infinity;
+    for (var i = 0; i < rows.length; i++) {
+      final r = rows[i];
+      final pr = double.parse(r.price.text.trim());
+      final st = int.tryParse(r.stock.text.trim()) ?? 0;
+      sizes.add({'label': r.label.text.trim(), 'price': pr});
+      stocks['s$i'] = st;
+      total += st;
+      if (pr < low) low = pr;
+    }
     final data = {
       'name': name.text.trim(),
-      'price': double.parse(price.text.trim()),
+      'price': low,
       'discount': double.tryParse(disc.text.trim()) ?? 0,
-      'stock': int.tryParse(stock.text.trim()) ?? 0,
+      'stock': total,
+      'sizes': sizes,
+      'stocks': stocks,
       'desc': desc.text.trim(),
       'category': cat,
       'bg': bg.text.replaceAll('#', '').trim(),
@@ -360,34 +396,70 @@ class _ProductFormState extends State<ProductForm> {
                 controller: name,
                 decoration: const InputDecoration(labelText: 'Product name'),
                 validator: req),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: price,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Price (৳)'),
-                    validator: (v) => double.tryParse((v ?? '').trim()) == null ? 'Number' : null,
-                  ),
+            const SizedBox(height: 16),
+            const Text('Sizes and prices', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text('One row is enough for a product with a single price. Add more rows for different sizes.',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            const SizedBox(height: 8),
+            for (var i = 0; i < rows.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        controller: rows[i].label,
+                        decoration: InputDecoration(
+                            labelText: rows.length > 1 ? 'Size' : 'Size (optional)',
+                            isDense: true),
+                        validator: (v) =>
+                            rows.length > 1 && (v ?? '').trim().isEmpty ? 'Size name' : null,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        controller: rows[i].price,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Price ৳', isDense: true),
+                        validator: (v) =>
+                            double.tryParse((v ?? '').trim()) == null ? 'Number' : null,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        controller: rows[i].stock,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Stock', isDense: true),
+                      ),
+                    ),
+                    if (rows.length > 1)
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(() => rows.removeAt(i)),
+                      ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: disc,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Discount %'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: stock,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Stock'),
-                  ),
-                ),
-              ],
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(() => rows.add(_SizeRow('', '', '0'))),
+                icon: const Icon(Icons.add),
+                label: const Text('Add another size'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: disc,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Discount % (applies to all sizes)'),
             ),
             const SizedBox(height: 12),
             TextFormField(

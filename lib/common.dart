@@ -17,6 +17,12 @@ DocumentReference<Map<String, dynamic>> get userRef =>
 const deliveryFee = 20.0;
 const orderStatuses = ['Placed', 'Packed', 'On the way', 'Delivered'];
 
+String normPhone(String v) {
+  var d = v.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.length == 13 && d.startsWith('88')) d = d.substring(2);
+  return d;
+}
+
 String tk(num v) => '৳${v.toStringAsFixed(0)}';
 String? req(String? v) => (v ?? '').trim().isEmpty ? 'Required' : null;
 
@@ -57,10 +63,19 @@ class AppSettings {
       );
 }
 
+class SizeOpt {
+  final String label;
+  final double price;
+  final int stock;
+  const SizeOpt(this.label, this.price, this.stock);
+}
+
 class Product {
   final String id, name, desc, category, bg, img;
   final double price, discount;
   final int stock;
+  final List<SizeOpt> sizes;
+  final bool legacy;
   const Product({
     required this.id,
     required this.name,
@@ -71,10 +86,26 @@ class Product {
     required this.price,
     required this.discount,
     required this.stock,
+    required this.sizes,
+    required this.legacy,
   });
 
   factory Product.fromDoc(DocumentSnapshot d) {
     final m = (d.data() as Map<String, dynamic>?) ?? {};
+    final price = ((m['price'] ?? 0) as num).toDouble();
+    final stock = ((m['stock'] ?? 0) as num).toInt();
+    final raw = (m['sizes'] is List) ? (m['sizes'] as List) : const [];
+    final stocks = (m['stocks'] is Map)
+        ? Map<String, dynamic>.from(m['stocks'] as Map)
+        : <String, dynamic>{};
+    var sizes = <SizeOpt>[];
+    for (var i = 0; i < raw.length; i++) {
+      final s = Map<String, dynamic>.from(raw[i] as Map);
+      sizes.add(SizeOpt('${s['label'] ?? ''}', ((s['price'] ?? 0) as num).toDouble(),
+          ((stocks['s$i'] ?? 0) as num).toInt()));
+    }
+    final legacy = sizes.isEmpty;
+    if (legacy) sizes = [SizeOpt('', price, stock)];
     return Product(
       id: d.id,
       name: '${m['name'] ?? ''}',
@@ -82,44 +113,56 @@ class Product {
       category: '${m['category'] ?? ''}',
       bg: '${m['bg'] ?? ''}',
       img: '${m['img'] ?? ''}',
-      price: ((m['price'] ?? 0) as num).toDouble(),
+      price: price,
       discount: ((m['discount'] ?? 0) as num).toDouble(),
-      stock: ((m['stock'] ?? 0) as num).toInt(),
+      stock: stock,
+      sizes: sizes,
+      legacy: legacy,
     );
   }
 
-  double get finalPrice => price - price * discount / 100;
+  bool get multi => sizes.length > 1;
+  double sizePrice(int i) => sizes[i].price - sizes[i].price * discount / 100;
+  double get finalPrice {
+    final low = sizes.fold<double>(double.infinity, (a, s) => s.price < a ? s.price : a);
+    return low - low * discount / 100;
+  }
 }
 
 class CartItem {
   final Product p;
+  final int idx;
   int qty;
-  CartItem(this.p, this.qty);
+  CartItem(this.p, this.idx, this.qty);
+
+  String get key => '${p.id}|$idx';
+  String get title =>
+      p.sizes[idx].label.isEmpty ? p.name : '${p.name} · ${p.sizes[idx].label}';
+  double get price => p.sizePrice(idx);
+  int get maxQty => p.sizes[idx].stock;
 }
 
 class Cart extends ChangeNotifier {
   final Map<String, CartItem> items = {};
 
   int get count => items.values.fold<int>(0, (s, i) => s + i.qty);
-  double get subtotal =>
-      items.values.fold<double>(0, (s, i) => s + i.p.finalPrice * i.qty);
+  double get subtotal => items.values.fold<double>(0, (s, i) => s + i.price * i.qty);
 
-  void add(Product p, [int n = 1]) {
-    final cur = items[p.id]?.qty ?? 0;
-    final q = math.min(cur + n, p.stock);
+  void add(Product p, int idx, [int n = 1]) {
+    final key = '${p.id}|$idx';
+    final cur = items[key]?.qty ?? 0;
+    final q = math.min(cur + n, p.sizes[idx].stock);
     if (q <= 0) return;
-    items[p.id] = CartItem(p, q);
+    items[key] = CartItem(p, idx, q);
     notifyListeners();
   }
 
-  void change(Product p, int d) {
-    final cur = items[p.id];
-    if (cur == null) return;
-    final q = cur.qty + d;
+  void change(CartItem i, int d) {
+    final q = i.qty + d;
     if (q <= 0) {
-      items.remove(p.id);
-    } else if (q <= p.stock) {
-      cur.qty = q;
+      items.remove(i.key);
+    } else if (q <= i.maxQty) {
+      i.qty = q;
     }
     notifyListeners();
   }
