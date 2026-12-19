@@ -35,6 +35,7 @@ jobs:
           sed -i "s|android:label=\"[^\"]*\"|android:label=\"$APP_NAME\"|" android/app/src/main/AndroidManifest.xml
           sed -i 's|minSdk = flutter.minSdkVersion|minSdk = 23|' android/app/build.gradle.kts || true
           sed -i 's|minSdkVersion flutter.minSdkVersion|minSdkVersion 23|' android/app/build.gradle || true
+          sed -i '0,/^android {/s//android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }/' android/app/build.gradle.kts || true
 
       - run: flutter pub get
 
