@@ -1,12 +1,16 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart' hide Thumb;
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'common.dart';
+import 'import.dart';
 import 'shop.dart';
 
 const presetColors = [
@@ -114,8 +118,85 @@ Future<String?> pickImage(double maxSize) async {
 
 // ---------------- Orders ----------------
 
-class AdminOrders extends StatelessWidget {
+String _two(int n) => n.toString().padLeft(2, '0');
+
+String _csvCell(String c) => '"${c.replaceAll('"', '""')}"';
+
+// keeps leading zeros (phone, employee id) when opened in Excel
+String _text(String v) => '="$v"';
+
+Future<void> exportOrders(BuildContext context, List<QueryDocumentSnapshot> docs) async {
+  try {
+    final rows = <List<String>>[
+      [
+        'Order ID', 'Date', 'Time', 'Customer', 'Employee ID', 'Company', 'Department',
+        'Section', 'Mobile', 'Email', 'Address', 'Items', 'Total qty', 'Subtotal',
+        'Delivery', 'Total', 'Payment', 'Status'
+      ]
+    ];
+    for (final d in docs) {
+      final o = d.data() as Map<String, dynamic>;
+      final items =
+          (o['items'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final dt = ts(d).toDate();
+      final qty = items.fold<int>(0, (s, i) => s + (i['qty'] as num).toInt());
+      rows.add([
+        d.id.substring(0, 6).toUpperCase(),
+        '${dt.year}-${_two(dt.month)}-${_two(dt.day)}',
+        '${_two(dt.hour)}:${_two(dt.minute)}',
+        '${o['userName'] ?? ''}',
+        _text('${o['employeeId'] ?? ''}'),
+        '${o['company'] ?? ''}',
+        '${o['department'] ?? ''}',
+        '${o['section'] ?? ''}',
+        _text('${o['phone'] ?? ''}'),
+        '${o['email'] ?? ''}',
+        '${o['address'] ?? ''}',
+        items.map((i) => '${i['qty']} x ${i['name']}').join('; '),
+        '$qty',
+        _num((o['subtotal'] as num).toDouble()),
+        _num((o['delivery'] as num).toDouble()),
+        _num((o['total'] as num).toDouble()),
+        '${o['payment'] ?? ''}',
+        '${o['status'] ?? ''}',
+      ]);
+    }
+    final csv = rows.map((r) => r.map(_csvCell).join(',')).join('\r\n');
+    final dir = await getTemporaryDirectory();
+    final n = DateTime.now();
+    final file = File(
+        '${dir.path}/orders_${n.year}${_two(n.month)}${_two(n.day)}_${_two(n.hour)}${_two(n.minute)}.csv');
+    await file.writeAsString('\uFEFF$csv');
+    await Share.shareXFiles([XFile(file.path, mimeType: 'text/csv')], subject: 'Orders');
+  } catch (e) {
+    if (context.mounted) snack(context, 'Could not export: $e');
+  }
+}
+
+class AdminOrders extends StatefulWidget {
   const AdminOrders({super.key});
+
+  @override
+  State<AdminOrders> createState() => _AdminOrdersState();
+}
+
+class _AdminOrdersState extends State<AdminOrders> {
+  String period = 'All';
+  String status = 'All';
+
+  DateTime? get _from {
+    final now = DateTime.now();
+    switch (period) {
+      case 'Today':
+        return DateTime(now.year, now.month, now.day);
+      case '7 days':
+        return now.subtract(const Duration(days: 7));
+      case '30 days':
+        return now.subtract(const Duration(days: 30));
+      default:
+        return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -124,8 +205,16 @@ class AdminOrders extends StatelessWidget {
       builder: (context, s) {
         if (s.hasError) return const Center(child: Text('Could not load orders'));
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
-        final docs = [...s.data!.docs]..sort((a, b) => ts(b).compareTo(ts(a)));
-        final valid = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] != 'Cancelled');
+        final all = [...s.data!.docs]..sort((a, b) => ts(b).compareTo(ts(a)));
+        final from = _from;
+        final docs = all.where((d) {
+          final o = d.data() as Map<String, dynamic>;
+          if (status != 'All' && o['status'] != status) return false;
+          if (from != null && !ts(d).toDate().isAfter(from)) return false;
+          return true;
+        }).toList();
+        final valid =
+            docs.where((d) => (d.data() as Map<String, dynamic>)['status'] != 'Cancelled');
         final revenue = valid.fold<double>(
             0, (t, d) => t + ((d.data() as Map<String, dynamic>)['total'] as num).toDouble());
         final pending =
@@ -143,10 +232,40 @@ class AdminOrders extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            if (docs.isEmpty) const Center(child: Text('No orders yet')),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final p in ['All', 'Today', '7 days', '30 days'])
+                  ChoiceChip(
+                    label: Text(p),
+                    selected: period == p,
+                    onSelected: (_) => setState(() => period = p),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final st in ['All', ...allStatuses])
+                  ChoiceChip(
+                    label: Text(st),
+                    selected: status == st,
+                    onSelected: (_) => setState(() => status = st),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: docs.isEmpty ? null : () => exportOrders(context, docs),
+              icon: const Icon(Icons.download_outlined),
+              label: Text('Export to Excel (${docs.length} orders)'),
+            ),
+            const SizedBox(height: 12),
+            if (docs.isEmpty) const Center(child: Text('No orders found')),
             ...docs.map((d) {
               final o = d.data() as Map<String, dynamic>;
-              final status = allStatuses.contains(o['status']) ? '${o['status']}' : 'Placed';
+              final st = allStatuses.contains(o['status']) ? '${o['status']}' : 'Placed';
               return Card(
                 elevation: 0,
                 color: Theme.of(context).colorScheme.surfaceContainerLow,
@@ -159,7 +278,7 @@ class AdminOrders extends StatelessWidget {
                       '${tk(o['total'] as num)} · ${o['payment']}\n${o['phone']} · ${o['employeeId'] ?? ''}'),
                   isThreeLine: true,
                   trailing: DropdownButton<String>(
-                    value: status,
+                    value: st,
                     isDense: true,
                     underline: const SizedBox(),
                     items: allStatuses
@@ -249,11 +368,19 @@ class _AdminProductsState extends State<AdminProducts> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('${items.length} of ${all.length} products',
-                      style: TextStyle(color: cs.onSurfaceVariant)),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text('${items.length} of ${all.length} products',
+                          style: TextStyle(color: cs.onSurfaceVariant)),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => startImport(context),
+                      icon: const Icon(Icons.upload_file),
+                      label: const Text('Import list'),
+                    ),
+                  ],
                 ),
               ),
               Expanded(
